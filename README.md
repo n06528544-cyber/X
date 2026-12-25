@@ -1,7 +1,7 @@
 # Recruiter Smart Replies
 
 **Self-filling Gmail replies for recruiters.** Type `/invite` in a compose window
-and get a name- and role-aware message in one keystroke — with a built-in guard
+a message with the recipient's first name, company, and (when the subject names one) role in one keystroke — with a built-in guard
 that warns you before you send a message with blanks still in it.
 
 - **Manifest V3** · **Chrome** · **local-only** (no server, no network calls)
@@ -68,6 +68,12 @@ local store. There is no backend. All data lives in `chrome.storage.local`.
 | `popup.html` / `.css` / `.js` | Extension UI. Replies/Add/Settings/Help tabs, reply list with insert/edit/delete, settings (company, role, recruiter name), free-tier meter, placeholder chips |
 | `icons/` | 16 / 48 / 128 px icons |
 
+### Live state
+
+The content script listens to `chrome.storage.onChanged`, so new replies and
+settings from the popup reach an already-open Gmail tab immediately — no reload
+needed.
+
 ### Data flow
 
 1. **Insert (popup)** — user clicks *Insert* in the popup → popup sends a
@@ -78,16 +84,17 @@ local store. There is no backend. All data lives in `chrome.storage.local`.
    → the token is deleted at the caret, the body is inserted at that exact
    position, and auto-fill runs.
 3. **Auto-fill** — `content.js` reads the recipient's first name (from the To
-   field of the same compose window), plus company/role/recruiter name from
-   Settings, and replaces matching `{{…}}` tokens. **Dates, times and links are
-   never filled** — they stay blank for you to fill.
+   field of the same compose window, including selected-contact chips), plus
+   company/recruiter name from Settings, and the role from the subject line —
+   and replaces matching `{{…}}` tokens. **Dates, times and links are never
+   filled** — they stay blank for you to fill.
 4. **Blanks bar** — any `{{Placeholder}}` still in the body or subject is listed
    in a floating bar with one input per blank. *Fill blanks* replaces exactly
    those tokens (formatting preserved); *Copy* exports the text as a fallback.
-5. **Send gate** — before the message can be sent (Send button click **or**
-   Ctrl/Cmd+Enter), the extension checks body and subject for unfilled blanks.
-   Anything found → warning bar with *Fill blanks* or *Send anyway* (the
-   bypass applies to exactly one send).
+5. **Send gate** — before any message can be sent, in **every** compose
+   window, the extension checks body and subject for unfilled blanks (Send
+   button click **or** Ctrl/Cmd+Enter). Anything found → warning bar with
+   *Fill blanks* or *Send anyway* (the bypass applies to exactly one send).
 
 ### Storage schema (`chrome.storage.local`, key `rsr_state`)
 
@@ -125,8 +132,9 @@ local store. There is no backend. All data lives in `chrome.storage.local`.
 ### First-run setup
 
 1. Click the extension in the toolbar.
-2. Open the **Settings** tab: enter your **company**, **default role** and
-   **your name**. These auto-fill matching blanks.
+2. Open the **Settings** tab: enter your **company** and **your name**.
+   These auto-fill matching blanks. The role is read from each subject line —
+   never assumed — so add "role: <name>" to the subject for auto-fill.
 3. Open the **Replies** tab to browse the 10 built-in templates. You can edit
    any of them, delete it, or keep it as-is.
 
@@ -170,10 +178,10 @@ local store. There is no backend. All data lives in `chrome.storage.local`.
 
 | Token | Filled from |
 |-------|-------------|
-| `{{Candidate Name}}` | First recipient in the **To** field, first name only |
+| `{{Candidate Name}}` | First recipient in the **To** field (typed text or selected contact chips), first name only |
 | `{{Company}}` | Settings → Your company |
-| `{{Role}}` | Settings → Default role |
 | `{{Recruiter Name}}` | Settings → Your name |
+| `{{Role}}` | Subject line (explicit "role: X" pattern) — otherwise blank. Never assumed from a global default |
 | `{{Time}}` | — (always blank) |
 | `{{Date}}` | — (always blank) |
 | `{{Link}}`, `{{Interviewer}}`, … | — (always blank) |
@@ -189,7 +197,7 @@ local store. There is no backend. All data lives in `chrome.storage.local`.
 The extension never leaves your machine:
 
 - It reads **only** the compose body, **To** and **Subject** fields of the
-  Gmail tab you're actively using, plus your own settings and replies.
+  Gmail windows you're using, plus your own settings and replies.
 - No data is transmitted to any server; there is no analytics, no network calls,
   no remote content.
 - Permissions are deliberately minimal: `storage` (save your replies) and a
