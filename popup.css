@@ -201,3 +201,14 @@ h3 { font-size: 13px; margin: 14px 0 6px; }
   z-index: 10;
   max-width: 90%;
 }
+
+.rsr-seed {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6c5ce7;
+  background: #efedfd;
+  padding: 2px 7px;
+  border-radius: 999px;
+  align-self: center;
+}

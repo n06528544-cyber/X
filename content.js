@@ -45,12 +45,62 @@
       .filter((el) => el.getAttribute('aria-label') && /message body/i.test(el.getAttribute('aria-label')));
   }
 
+  function getComposeWindow() {
+    // Walk up from the compose body until the ancestor contains MORE THAN
+    // the body itself (e.g. the To field or subject line) — that ancestor is
+    // the compose window. Falls back to the enclosing dialog.
+    let el = activeCompose;
+    while (el && el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement) {
+      const textboxes = el.querySelectorAll
+        ? el.querySelectorAll('[role="textbox"][contenteditable="true"], [role="textbox"]')
+        : [];
+      if (textboxes.length >= 2) return el;
+      el = el.parentElement;
+    }
+    // Fallback: the dialog that contains the compose body.
+    if (activeCompose) {
+      const dialog = activeCompose.closest('[role="dialog"]');
+      if (dialog) return dialog;
+    }
+    return document.querySelector('[role="dialog"]') || document.body;
+  }
+
+  function fieldLabel(el) {
+    // Every human-readable hint Gmail puts on a field: aria-label, placeholder,
+    // name, data-name, id. Lowercased.
+    return [
+      el.getAttribute('aria-label'),
+      el.getAttribute('placeholder'),
+      el.getAttribute('name'),
+      el.getAttribute('data-name'),
+      el.id
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+  }
+
   function getToField() {
-    // The "To" recipient field inside the same compose window.
-    const candidates = document.querySelectorAll('div[role="textbox"][contenteditable="true"]');
-    for (const el of candidates) {
-      const label = (el.getAttribute('aria-label') || '').toLowerCase();
-      if (label.includes('to') && !/message body/i.test(label)) return el;
+    // The "To" recipient field inside the SAME compose window as the body.
+    const win = getComposeWindow();
+    for (const el of win.querySelectorAll('input, textarea, div[contenteditable="true"], [role="textbox"], [role="combobox"]')) {
+      if (el === activeCompose) continue;
+      const label = fieldLabel(el);
+      if (!label.trim()) continue;
+      if (/message body|compose|body/i.test(label)) continue;
+      if (/\bto\b|recipient/i.test(label)) return el;
+    }
+    return null;
+  }
+
+  function getSubjectField() {
+    // The subject field inside the same compose window.
+    const win = getComposeWindow();
+    for (const el of win.querySelectorAll('input, textarea, div[contenteditable="true"], [role="textbox"], [role="combobox"]')) {
+      if (el === activeCompose) continue;
+      const label = fieldLabel(el);
+      if (!label.trim()) continue;
+      if (/subject/i.test(label)) return el;
     }
     return null;
   }
@@ -155,27 +205,75 @@
     if (active) active.scrollIntoView({ block: 'nearest' });
   }
 
+  // Save the caret position inside the active compose box.
+  function saveCaret() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !activeCompose) return null;
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (!activeCompose.contains(node)) return null;
+    return { node: node, offset: range.startOffset };
+  }
+
+  // Restore the caret at a saved position (collapsed). Falls back to the end
+  // of the compose box if the original node disappeared.
+  function restoreCaret(saved) {
+    const sel = window.getSelection();
+    if (!saved) return;
+    // Re-use the same text node if it still exists inside the compose box.
+    if (document.contains(saved.node) && activeCompose.contains(saved.node)) {
+      const range = document.createRange();
+      const len = saved.node.nodeType === Node.TEXT_NODE
+        ? saved.node.textContent.length
+        : saved.node.childNodes.length;
+      range.setStart(saved.node, Math.min(saved.offset, len));
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    }
+    // Node is gone: try to clamp to the new text, then fall back to end.
+    const end = document.createRange();
+    end.selectNodeContents(activeCompose);
+    end.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(end);
+  }
+
   function applySuggestion(reply) {
+    const caretBefore = saveCaret();
     const token = getSlashToken();
     if (token) {
       // Delete the typed "/token" (including the slash).
       const sel = window.getSelection();
       const range = sel.getRangeAt(0);
       const node = range.startContainer;
-      if (node.nodeType === Node.TEXT_NODE) {
+      if (node && node.nodeType === Node.TEXT_NODE) {
         const start = range.startOffset - (token.text.length + 1);
         if (start >= 0) {
           const del = document.createRange();
           del.setStart(node, start);
           del.setEnd(node, range.startOffset);
+          // Remember where the token started, so we can put the caret back there.
+          const insertNode = node;
+          const insertOffset = start;
           del.deleteContents();
-          const collapsed = document.createRange();
-          collapsed.selectNodeContents(node);
-          collapsed.collapse(false);
-          sel.removeAllRanges();
-          sel.addRange(collapsed);
+          // Restore the caret at the token position (not the end of the box).
+          if (document.contains(insertNode) && activeCompose.contains(insertNode)) {
+            const range2 = document.createRange();
+            const len = insertNode.textContent.length;
+            range2.setStart(insertNode, Math.min(insertOffset, len));
+            range2.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range2);
+          } else {
+            restoreCaret(caretBefore);
+          }
         }
       }
+    } else {
+      // No slash token — restore the caret just in case a click moved it.
+      restoreCaret(caretBefore);
     }
     hideSuggestions();
     insertTemplateBody(reply.body, true);
@@ -184,32 +282,32 @@
   // ---------- insertion + auto-fill ----------
 
   function guessCandidateName() {
+    // Read the recipient from the To field of the same compose window and
+    // return the FIRST recipient's FIRST NAME.
     const to = getToField();
     if (!to) return '';
-    const raw = to.innerText || to.textContent || '';
-    // "John Doe <john@example.com>" or "john@example.com" -> "John Doe" / email prefix
-    const emailMatch = raw.match(/<([^>]+)>/);
-    const source = emailMatch ? emailMatch[1] : raw;
-    const namePart = source.split('@')[0];
-    if (namePart && namePart.includes('.')) {
-      return namePart.split('.').map((s) => capitalize(s)).join(' ');
+    const raw = (to.innerText || to.textContent || to.value || '').trim();
+    if (!raw) return '';
+    // Only the first recipient (separated by comma / semicolon / newline).
+    const first = raw.split(/,|;|\n/).map((s) => s.trim()).find(Boolean);
+    if (!first) return '';
+    // Strip the email address, leaving the display name.
+    // "John Doe <john@example.com>" -> "John Doe"; "john@example.com" -> ""
+    let display = first.replace(/<[^>]*>/g, '').trim();
+    if (!display) {
+      // No display name — derive a rough first name from the email local part.
+      const m = first.match(/<([^>]+)>/) || first.match(/[\w.+-]+@[\w.+-]+/);
+      const email = m ? m[1] || m[0] : '';
+      display = (email.split('@')[0] || '').trim();
     }
-    // If the raw text already looks like a name, use it.
-    const trimmed = raw.replace(/<[^>]+>/g, '').trim();
-    if (trimmed && trimmed !== source) return trimmed;
-    return capitalize(namePart || '');
+    if (!display) return '';
+    // First name only ("John Doe" -> "John", "john.doe" -> "John").
+    const firstWord = display.split(/[\s._-]+/).filter(Boolean)[0] || '';
+    return capitalize(firstWord);
   }
 
   function capitalize(s) {
     return (s || '').charAt(0).toUpperCase() + (s || '').slice(1);
-  }
-
-  function todayString() {
-    try {
-      return new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    } catch (e) {
-      return new Date().toDateString();
-    }
   }
 
   function autoFill(body) {
@@ -220,7 +318,6 @@
       'Company': settings.company || '',
       'Role': settings.role || '',
       'Recruiter Name': settings.recruiterName || '',
-      'Date': todayString(),
       'Time': ''
     };
     return body.replace(PLACEHOLDER_RE, (whole, key) => {
@@ -233,8 +330,15 @@
   }
 
   function insertTemplateBody(body, doAutoFill) {
-    if (!activeCompose) {
-      // No compose focused yet: focus the first one we can find.
+    const sel = window.getSelection();
+    const caretInCompose =
+      activeCompose &&
+      sel && sel.rangeCount > 0 &&
+      activeCompose.contains(sel.getRangeAt(0).startContainer);
+
+    if (!caretInCompose) {
+      // No caret in the compose (e.g. opened from the popup): focus the first
+      // compose box and insert at the end.
       const boxes = getComposeBoxes();
       if (boxes.length) {
         boxes[0].focus();
@@ -244,10 +348,11 @@
         return;
       }
     }
+
     const finalBody = doAutoFill ? autoFill(body) : body;
-    // Gmail compose is a contenteditable div; insertHTML honours the caret and
-    // preserves line breaks (convert newlines to <br>).
-    activeCompose.focus();
+    // Gmail compose is a contenteditable div; insertHTML inserts exactly where
+    // the caret is and preserves line breaks (converted to <br>).
+    // Never call .focus() here — it can move the caret to the end of the box.
     document.execCommand('insertHTML', false, bodyToHtml(finalBody));
     hideSuggestions();
     // After insertion, scan for any remaining blanks.
@@ -260,14 +365,22 @@
 
   // ---------- blanks bar ----------
 
+  function subjectText() {
+    const subject = getSubjectField();
+    if (!subject) return '';
+    return subject.value || subject.innerText || subject.textContent || '';
+  }
+
   function collectBlanks() {
     if (!activeCompose) return [];
-    const text = activeCompose.innerText || '';
+    const texts = [activeCompose.innerText || '', subjectText()].filter(Boolean);
     const found = new Set();
-    let m;
-    PLACEHOLDER_RE.lastIndex = 0;
-    while ((m = PLACEHOLDER_RE.exec(text)) !== null) {
-      found.add(m[1].trim());
+    for (const text of texts) {
+      let m;
+      PLACEHOLDER_RE.lastIndex = 0;
+      while ((m = PLACEHOLDER_RE.exec(text)) !== null) {
+        found.add(m[1].trim());
+      }
     }
     return Array.from(found);
   }
@@ -339,20 +452,62 @@
     const inputs = blanksBar.querySelectorAll('input[data-blank]');
     const values = {};
     inputs.forEach((inp) => { values[inp.dataset.blank] = inp.value; });
-    const text = activeCompose.innerText;
-    const replaced = text.replace(PLACEHOLDER_RE, (whole, key) => {
-      const k = key.trim();
-      return values[k] != null && values[k] !== '' ? values[k] : whole;
-    });
-    // Replace the whole body text. execCommand on a selection replaces it.
-    const sel = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(activeCompose);
-    sel.removeAllRanges();
-    sel.addRange(range);
-    activeCompose.focus();
-    document.execCommand('insertHTML', false, bodyToHtml(replaced));
-    setTimeout(refreshBlanksBar, 0);
+
+    // Replace ONLY the {{Placeholder}} tokens, in place, text node by text node.
+    // Bold / links / lists / other formatting stay untouched.
+    const walker = document.createTreeWalker(activeCompose, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) nodes.push(node);
+
+    let changed = false;
+    for (const textNode of nodes) {
+      const text = textNode.textContent;
+      if (text.indexOf('{{') === -1) continue;
+      const replaced = text.replace(PLACEHOLDER_RE, (whole, key) => {
+        const k = key.trim();
+        return values[k] != null && values[k] !== '' ? values[k] : whole;
+      });
+      if (replaced !== text) {
+        textNode.textContent = replaced;
+        changed = true;
+      }
+    }
+    // Apply the same values to the subject field, if it lists blanks too.
+    const subject = getSubjectField();
+    if (subject) {
+      const tag = (subject.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        const before = subject.value;
+        subject.value = before.replace(PLACEHOLDER_RE, (whole, key) => {
+          const k = key.trim();
+          return values[k] != null && values[k] !== '' ? values[k] : whole;
+        });
+        if (subject.value !== before) {
+          changed = true;
+          subject.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } else {
+        const sWalker = document.createTreeWalker(subject, NodeFilter.SHOW_TEXT);
+        const sNodes = [];
+        let sn;
+        while ((sn = sWalker.nextNode())) sNodes.push(sn);
+        for (const textNode of sNodes) {
+          const text = textNode.textContent;
+          if (text.indexOf('{{') === -1) continue;
+          const replaced = text.replace(PLACEHOLDER_RE, (whole, key) => {
+            const k = key.trim();
+            return values[k] != null && values[k] !== '' ? values[k] : whole;
+          });
+          if (replaced !== text) {
+            textNode.textContent = replaced;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) setTimeout(refreshBlanksBar, 0);
   }
 
   function copyCompose() {
@@ -380,11 +535,41 @@
 
   function hasUnfilledBlanks() {
     if (!activeCompose) return false;
-    PLACEHOLDER_RE.lastIndex = 0;
-    return PLACEHOLDER_RE.test(activeCompose.innerText || '');
+    const texts = [activeCompose.innerText || '', subjectText()].filter(Boolean);
+    for (const text of texts) {
+      PLACEHOLDER_RE.lastIndex = 0;
+      if (PLACEHOLDER_RE.test(text)) return true;
+    }
+    return false;
   }
 
   function interceptSend(e) {
+    if (sendBypass) {
+      sendBypass = false;
+      return;
+    }
+    if (!hasUnfilledBlanks()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    showSendWarning();
+  }
+
+  function isSendShortcut(e) {
+    return (e.ctrlKey || e.metaKey) && e.key === 'Enter';
+  }
+
+  function isInsideComposeWindow(target) {
+    const win = getComposeWindow();
+    if (!win) return false;
+    return win === target || win.contains(target);
+  }
+
+  // Gmail's Ctrl/Cmd+Enter send shortcut bypasses the Send button, so it is
+  // intercepted here directly (in capture phase, before Gmail's own handler).
+  function interceptSendShortcut(e) {
+    if (!isSendShortcut(e)) return;
+    if (!isInsideComposeWindow(e.target)) return;
     if (sendBypass) {
       sendBypass = false;
       return;
@@ -417,11 +602,11 @@
     sendAnyway.textContent = 'Send anyway';
     sendAnyway.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      // Arm the bypass; if a Send button exists, click it to send now.
+      // Otherwise the next Ctrl/Cmd+Enter passes through.
+      sendBypass = true;
       const btn = findSendButton();
-      if (btn) {
-        sendBypass = true;
-        btn.click();
-      }
+      if (btn) btn.click();
     });
     actions.appendChild(fill);
     actions.appendChild(sendAnyway);
@@ -441,6 +626,9 @@
       sendButton = null;
     }
   }
+
+  // Intercept Ctrl/Cmd+Enter (and similar send shortcuts) at the document level.
+  document.addEventListener('keydown', interceptSendShortcut, true);
 
   // ---------- flash messages ----------
 
@@ -480,7 +668,9 @@
         highlightSuggestion();
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      // Only plain Enter/Tab insert a suggestion — Ctrl/Cmd+Enter is the send
+      // shortcut and must fall through to the send gate.
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (suggestionItems[suggestionIndex]) applySuggestion(suggestionItems[suggestionIndex]);
         return;
