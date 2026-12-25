@@ -1,0 +1,154 @@
+/* Recruiter Smart Replies — injected styles for Gmail DOM */
+
+.rsr-suggest {
+  position: fixed;
+  z-index: 2147483647;
+  min-width: 240px;
+  max-width: 320px;
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(32, 33, 36, 0.24);
+  padding: 6px;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 13px;
+  color: #202124;
+}
+
+.rsr-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.rsr-suggest-item.rsr-active,
+.rsr-suggest-item:hover {
+  background: #f1ecfe;
+}
+
+.rsr-shortcut {
+  font-weight: 600;
+  color: #6c5ce7;
+  background: #f1ecfe;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-family: monospace;
+  white-space: nowrap;
+}
+
+.rsr-title {
+  color: #3c4043;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rsr-blanks {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  width: min(680px, 94vw);
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-left: 4px solid #f29900;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(32, 33, 36, 0.28);
+  padding: 12px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  font-family: Roboto, Arial, sans-serif;
+  color: #202124;
+}
+
+.rsr-blanks-header {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.rsr-blanks-header.rsr-warn {
+  color: #b06000;
+}
+
+.rsr-blanks-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rsr-blank-field {
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: #5f6368;
+  gap: 3px;
+  min-width: 150px;
+  flex: 1 1 150px;
+}
+
+.rsr-blank-field input {
+  border: 1px solid #dadce0;
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 13px;
+  color: #202124;
+}
+
+.rsr-blank-field input:focus {
+  outline: none;
+  border-color: #6c5ce7;
+  box-shadow: 0 0 0 2px #e6e0ff;
+}
+
+.rsr-blanks-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.rsr-btn {
+  border: 1px solid #dadce0;
+  background: #fff;
+  color: #3c4043;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rsr-btn:hover {
+  background: #f8f9fa;
+}
+
+.rsr-btn-primary {
+  background: #6c5ce7;
+  border-color: #6c5ce7;
+  color: #fff;
+}
+
+.rsr-btn-primary:hover {
+  background: #5a4bd6;
+}
+
+.rsr-flash {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  background: #202124;
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  display: none;
+  max-width: 90vw;
+}
