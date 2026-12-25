@@ -46,15 +46,14 @@
   }
 
   // Returns the compose window that CONTAINS el (or the active compose box).
-  // "Window" = the nearest ancestor containing more than the body itself.
-  // Returns null if we cannot unambiguously identify it — never another window.
+  // The window boundary is the enclosing dialog — Gmail compose opens in one.
+  // If we cannot identify it, we return null (never another window) and the
+  // caller leaves everything blank rather than guess.
   function getComposeWindowFor(el) {
     let node = el || activeCompose;
     while (node && node.parentElement && node.parentElement !== document.body && node.parentElement !== document.documentElement) {
-      const textboxes = node.querySelectorAll
-        ? node.querySelectorAll('[role="textbox"][contenteditable="true"], [role="textbox"]')
-        : [];
-      if (textboxes.length >= 2) return node;
+      const role = node.getAttribute && node.getAttribute('role');
+      if (role === 'dialog') return node;
       node = node.parentElement;
     }
     return null;
@@ -68,7 +67,7 @@
   function findComposeInWindow(win) {
     if (!win) return null;
     const boxes = getComposeBoxes().filter((b) => win.contains(b));
-    return boxes.length === 1 ? boxes[0] : boxes[0] || null;
+    return boxes[0] || null;
   }
 
   // Walk up from any element to find the compose window containing it.
@@ -78,9 +77,16 @@
 
   function isChipLike(el) {
     if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
-    if (el.querySelector('img')) return true;
-    const role = el.getAttribute('role');
-    return role === 'button' || role === 'listitem' || role === 'option';
+    // Buttons and list items are UI chrome — never a contact.
+    const role = (el.getAttribute('role') || '').toLowerCase();
+    if (role === 'button' || role === 'listitem' || role === 'option' ||
+        role === 'menuitem' || role === 'checkbox' || role === 'radio' || role === 'tab') return false;
+    // Must carry a human-like name: at least 2 letters, not a chrome label.
+    const text = (el.innerText || el.textContent || '').trim();
+    const letters = (text.match(/[A-Za-z]/g) || []).length;
+    if (letters < 2) return false;               // icon-only element
+    if (text.length > 80) return false;
+    return true;
   }
 
   function isAboveBody(el, body) {
@@ -357,7 +363,11 @@
     }
     if (!display) return '';
     // First name only ("John Doe" -> "John", "john.doe" -> "John").
-    const firstWord = display.split(/[\s._-]+/).filter(Boolean)[0] || '';
+    // Strip non-name characters first (chip remove-buttons, avatars, etc.).
+    const firstWord = (display.split(/[\s._-]+/).filter(Boolean)[0] || '')
+      .replace(/[^A-Za-z0-9._'-]/g, '')
+      .replace(/^[-._]+|[-._]+$/g, '')
+      .trim();
     return capitalize(firstWord);
   }
 
@@ -405,15 +415,18 @@
       activeCompose.contains(sel.getRangeAt(0).startContainer);
 
     if (!caretInCompose) {
-      // No caret in the compose (e.g. opened from the popup): focus the first
-      // compose box and insert at the end.
-      const boxes = getComposeBoxes();
-      if (boxes.length) {
-        boxes[0].focus();
-        activeCompose = boxes[0];
-      } else {
-        flashMessage('Open a Gmail compose window first, then insert a reply.');
-        return;
+      // No caret in a compose (e.g. opened from the popup). Reuse the last
+      // focused body if it still exists, otherwise fall back to the first.
+      if (activeCompose && !document.contains(activeCompose)) activeCompose = null;
+      if (!activeCompose) {
+        const boxes = getComposeBoxes();
+        if (boxes.length) {
+          boxes[0].focus();
+          activeCompose = boxes[0];
+        } else {
+          flashMessage('Open a Gmail compose window first, then insert a reply.');
+          return;
+        }
       }
     }
 
