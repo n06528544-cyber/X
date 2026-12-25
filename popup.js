@@ -51,11 +51,21 @@ function switchTab(name) {
 
 // ---------- render ----------
 
+// Built-in templates are free and never count toward the limit — only
+// user-created replies count.
+function userRepliesUsed() {
+  return state.replies.filter((r) => !r.seed).length;
+}
+
 function renderUsage() {
-  const used = state.replies.length;
+  const used = userRepliesUsed();
   const limit = state.freeLimit;
   const left = Math.max(0, limit - used);
-  $('usage').textContent = used + ' / ' + limit + ' free replies' + (left === 0 ? ' — unlimited plan coming soon' : '');
+  const builtIn = state.replies.filter((r) => r.seed).length;
+  $('usage').textContent =
+    used + ' / ' + limit + ' free replies' +
+    (builtIn ? ' · ' + builtIn + ' built-in templates included' : '') +
+    (left === 0 ? ' — unlimited plan coming soon' : '');
 }
 
 function renderList() {
@@ -72,6 +82,7 @@ function renderList() {
       '<div class="rsr-item-top">' +
         '<span class="rsr-item-shortcut">/' + escapeHtml(r.shortcut) + '</span>' +
         '<span class="rsr-item-title">' + escapeHtml(r.title || r.shortcut) + '</span>' +
+        (r.seed ? '<span class="rsr-seed">Built-in</span>' : '') +
       '</div>' +
       '<div class="rsr-item-snippet">' + escapeHtml(snippet(r.body)) + '</div>' +
       '<div class="rsr-item-actions">' +
@@ -143,8 +154,8 @@ function onSave(e) {
     const r = state.replies.find((x) => x.id === editId);
     if (r) Object.assign(r, { shortcut, title, body });
   } else {
-    if (state.replies.length >= state.freeLimit) {
-      return toast('Free plan allows ' + state.freeLimit + ' replies. Unlimited plan coming soon.');
+    if (userRepliesUsed() >= state.freeLimit) {
+      return toast('Free plan allows ' + state.freeLimit + ' replies (built-in templates are free). Unlimited plan coming soon.');
     }
     state.replies.push({ id: 'u-' + Date.now(), shortcut, title, body, seed: false, createdAt: Date.now() });
   }
