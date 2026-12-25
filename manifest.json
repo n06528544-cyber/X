@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Recruiter Smart Replies",
+  "version": "0.1.0",
+  "description": "Self-filling Gmail replies for recruiters. Type /invite and get a name- and role-aware template with a warning for any blanks you forget.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Recruiter Smart Replies"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["https://mail.google.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

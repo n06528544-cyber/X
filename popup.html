@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="popup.css" />
+  <title>Recruiter Smart Replies</title>
+</head>
+<body>
+  <header class="rsr-header">
+    <div class="rsr-logo">R</div>
+    <div>
+      <div class="rsr-title">Recruiter Smart Replies</div>
+      <div class="rsr-sub" id="usage">Loading…</div>
+    </div>
+  </header>
+
+  <nav class="rsr-tabs">
+    <button class="rsr-tab rsr-tab-active" data-tab="replies">Replies</button>
+    <button class="rsr-tab" data-tab="add">Add</button>
+    <button class="rsr-tab" data-tab="settings">Settings</button>
+    <button class="rsr-tab" data-tab="help">Help</button>
+  </nav>
+
+  <main>
+    <!-- Replies list -->
+    <section class="rsr-pane" id="pane-replies">
+      <div class="rsr-hint">Click a reply to insert it into the open Gmail compose. In Gmail you can also just type <code>/</code> and the shortcut.</div>
+      <ul class="rsr-list" id="replyList"></ul>
+    </section>
+
+    <!-- Add / edit -->
+    <section class="rsr-pane" id="pane-add" hidden>
+      <form id="replyForm">
+        <input type="hidden" id="editId" />
+        <label class="rsr-field">
+          <span>Shortcut</span>
+          <input type="text" id="shortcut" placeholder="invite" autocomplete="off" />
+          <small>Typed as <code>/invite</code> in Gmail. Letters, numbers and dashes only.</small>
+        </label>
+        <label class="rsr-field">
+          <span>Title</span>
+          <input type="text" id="title" placeholder="Interview invitation" autocomplete="off" />
+        </label>
+        <label class="rsr-field">
+          <span>Message</span>
+          <textarea id="body" rows="8" placeholder="Hi {{Candidate Name}}, ..."></textarea>
+        </label>
+        <div class="rsr-placeholders">
+          <span>Insert blank:</span>
+          <button type="button" class="rsr-chip" data-ph="Candidate Name">Candidate Name</button>
+          <button type="button" class="rsr-chip" data-ph="Role">Role</button>
+          <button type="button" class="rsr-chip" data-ph="Company">Company</button>
+          <button type="button" class="rsr-chip" data-ph="Date">Date</button>
+          <button type="button" class="rsr-chip" data-ph="Time">Time</button>
+          <button type="button" class="rsr-chip" data-ph="Link">Link</button>
+          <button type="button" class="rsr-chip" data-ph="Interviewer">Interviewer</button>
+          <button type="button" class="rsr-chip" data-ph="Recruiter Name">Recruiter Name</button>
+        </div>
+        <div class="rsr-form-actions">
+          <button type="submit" class="rsr-btn rsr-btn-primary" id="saveBtn">Save reply</button>
+          <button type="button" class="rsr-btn" id="cancelEdit" hidden>Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Settings -->
+    <section class="rsr-pane" id="pane-settings" hidden>
+      <div class="rsr-hint">Values here auto-fill matching blanks when you insert a reply.</div>
+      <label class="rsr-field">
+        <span>Your company</span>
+        <input type="text" id="setCompany" placeholder="Acme Talent" autocomplete="off" />
+      </label>
+      <label class="rsr-field">
+        <span>Default role</span>
+        <input type="text" id="setRole" placeholder="Software Engineer" autocomplete="off" />
+      </label>
+      <label class="rsr-field">
+        <span>Your name</span>
+        <input type="text" id="setRecruiter" placeholder="Priya Nair" autocomplete="off" />
+      </label>
+      <button class="rsr-btn rsr-btn-primary" id="saveSettings">Save settings</button>
+    </section>
+
+    <!-- Help -->
+    <section class="rsr-pane" id="pane-help" hidden>
+      <h3>How it works</h3>
+      <ul class="rsr-help">
+        <li>Open a Gmail compose window.</li>
+        <li>Type <code>/</code> followed by a shortcut (e.g. <code>/invite</code>) and pick from the dropdown, or click a reply here.</li>
+        <li>Known blanks (company, role, date, your name, and the recipient's name) fill automatically.</li>
+        <li>Anything left as <code>{{Blank}}</code> shows a bar so you can fill it before sending.</li>
+        <li>Trying to send with blanks still in the message asks you to fill them first.</li>
+      </ul>
+      <h3>Free plan</h3>
+      <p class="rsr-hint">The first 10 replies are free. A paid plan for unlimited replies is planned for a later release.</p>
+    </section>
+  </main>
+
+  <div class="rsr-toast" id="toast" hidden></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
