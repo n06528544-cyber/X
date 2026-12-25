@@ -121,7 +121,7 @@ function buildSeedState() {
   }));
   return {
     replies,
-    settings: { company: '', role: '', recruiterName: '' },
+    settings: { company: '', recruiterName: '' },
     freeLimit: FREE_REPLY_LIMIT,
     installedAt: Date.now()
   };
@@ -129,7 +129,7 @@ function buildSeedState() {
 
 function normalizeState(state) {
   if (!state || !Array.isArray(state.replies)) return buildSeedState();
-  if (!state.settings) state.settings = { company: '', role: '', recruiterName: '' };
+  if (!state.settings) state.settings = { company: '', recruiterName: '' };
   if (typeof state.freeLimit !== 'number') state.freeLimit = FREE_REPLY_LIMIT;
   return state;
 }

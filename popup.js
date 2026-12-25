@@ -178,13 +178,12 @@ function deleteReply(r) {
 
 function loadSettings() {
   $('setCompany').value = state.settings.company || '';
-  $('setRole').value = state.settings.role || '';
   $('setRecruiter').value = state.settings.recruiterName || '';
 }
 
 function saveSettings() {
   state.settings.company = $('setCompany').value.trim();
-  state.settings.role = $('setRole').value.trim();
+  delete state.settings.role; // role is read from the subject, never assumed
   state.settings.recruiterName = $('setRecruiter').value.trim();
   saveState().then(() => toast('Settings saved.'));
 }

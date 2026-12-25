@@ -45,24 +45,49 @@
       .filter((el) => el.getAttribute('aria-label') && /message body/i.test(el.getAttribute('aria-label')));
   }
 
-  function getComposeWindow() {
-    // Walk up from the compose body until the ancestor contains MORE THAN
-    // the body itself (e.g. the To field or subject line) — that ancestor is
-    // the compose window. Falls back to the enclosing dialog.
-    let el = activeCompose;
-    while (el && el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement) {
-      const textboxes = el.querySelectorAll
-        ? el.querySelectorAll('[role="textbox"][contenteditable="true"], [role="textbox"]')
+  // Returns the compose window that CONTAINS el (or the active compose box).
+  // "Window" = the nearest ancestor containing more than the body itself.
+  // Returns null if we cannot unambiguously identify it — never another window.
+  function getComposeWindowFor(el) {
+    let node = el || activeCompose;
+    while (node && node.parentElement && node.parentElement !== document.body && node.parentElement !== document.documentElement) {
+      const textboxes = node.querySelectorAll
+        ? node.querySelectorAll('[role="textbox"][contenteditable="true"], [role="textbox"]')
         : [];
-      if (textboxes.length >= 2) return el;
-      el = el.parentElement;
+      if (textboxes.length >= 2) return node;
+      node = node.parentElement;
     }
-    // Fallback: the dialog that contains the compose body.
-    if (activeCompose) {
-      const dialog = activeCompose.closest('[role="dialog"]');
-      if (dialog) return dialog;
-    }
-    return document.querySelector('[role="dialog"]') || document.body;
+    return null;
+  }
+
+  function getComposeWindow() {
+    return getComposeWindowFor(activeCompose);
+  }
+
+  // The message-body compose inside a window (null if none / ambiguous).
+  function findComposeInWindow(win) {
+    if (!win) return null;
+    const boxes = getComposeBoxes().filter((b) => win.contains(b));
+    return boxes.length === 1 ? boxes[0] : boxes[0] || null;
+  }
+
+  // Walk up from any element to find the compose window containing it.
+  function findWindowFor(el) {
+    return getComposeWindowFor(el);
+  }
+
+  function isChipLike(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    if (el.querySelector('img')) return true;
+    const role = el.getAttribute('role');
+    return role === 'button' || role === 'listitem' || role === 'option';
+  }
+
+  function isAboveBody(el, body) {
+    if (!el || !body) return false;
+    const r = el.getBoundingClientRect();
+    const bodyR = body.getBoundingClientRect();
+    return r.top < bodyR.top;
   }
 
   function fieldLabel(el) {
@@ -81,8 +106,9 @@
   }
 
   function getToField() {
-    // The "To" recipient field inside the SAME compose window as the body.
     const win = getComposeWindow();
+    if (!win) return null;
+    // 1) Field with an explicit To-ish label/placeholder in the same window.
     for (const el of win.querySelectorAll('input, textarea, div[contenteditable="true"], [role="textbox"], [role="combobox"]')) {
       if (el === activeCompose) continue;
       const label = fieldLabel(el);
@@ -90,12 +116,41 @@
       if (/message body|compose|body/i.test(label)) continue;
       if (/\bto\b|recipient/i.test(label)) return el;
     }
+    // 2) Chip-based field — a container of name badges above the body.
+    // (Selected contacts render as pills without an explicit To label.)
+    const body = findComposeInWindow(win);
+    if (!body) return null;
+    const all = Array.from(win.getElementsByTagName('*'));
+    for (const el of all) {
+      if (el === body || body.parentElement === el) continue;
+      if (el.contains(body)) continue;
+      const kids = Array.from(el.children || []);
+      if (!kids.some(isChipLike)) continue;
+      if (!isAboveBody(el, body)) continue;
+      return el;
+    }
     return null;
+  }
+
+  // Read the recipient text from the To field, preferring the FIRST CHIP
+  // (the first recipient) and falling back to the field's own text/value.
+  function toFieldText(field) {
+    if (!field) return '';
+    const kids = Array.from(field.children || []);
+    for (const kid of kids) {
+      if (isChipLike(kid)) {
+        const t = (kid.innerText || kid.textContent || '').trim();
+        if (t) return t;
+      }
+    }
+    if ('value' in field && field.value) return field.value.trim();
+    return (field.innerText || field.textContent || '').trim();
   }
 
   function getSubjectField() {
     // The subject field inside the same compose window.
     const win = getComposeWindow();
+    if (!win) return null;
     for (const el of win.querySelectorAll('input, textarea, div[contenteditable="true"], [role="textbox"], [role="combobox"]')) {
       if (el === activeCompose) continue;
       const label = fieldLabel(el);
@@ -286,7 +341,7 @@
     // return the FIRST recipient's FIRST NAME.
     const to = getToField();
     if (!to) return '';
-    const raw = (to.innerText || to.textContent || to.value || '').trim();
+    const raw = toFieldText(to);
     if (!raw) return '';
     // Only the first recipient (separated by comma / semicolon / newline).
     const first = raw.split(/,|;|\n/).map((s) => s.trim()).find(Boolean);
@@ -310,13 +365,26 @@
     return (s || '').charAt(0).toUpperCase() + (s || '').slice(1);
   }
 
+  // Read the role from the subject line. Conservative: only matches an
+  // explicit "role: X" style pattern — never guesses. Returns '' if unsure.
+  function guessRoleFromSubject(subject) {
+    if (!subject) return '';
+    // Require an explicit delimiter after the keyword ("role: X", "role - X",
+    // "position = X"). Anything else stays blank — never guess a role.
+    const m = subject.match(/(?:role|position|title|designation)\s*[:\-–=]\s*([^.,;\n()]+)/i);
+    if (!m) return '';
+    const role = m[1].trim().replace(/^(?:the|a|an|some)\s+/i, '').trim();
+    return role.length >= 3 ? role : '';
+  }
+
   function autoFill(body) {
     const settings = (state && state.settings) || {};
     const name = guessCandidateName();
+    const role = guessRoleFromSubject(subjectText());
     const map = {
       'Candidate Name': name,
       'Company': settings.company || '',
-      'Role': settings.role || '',
+      'Role': role,
       'Recruiter Name': settings.recruiterName || '',
       'Time': ''
     };
@@ -533,6 +601,19 @@
     return null;
   }
 
+  function findSendButtonInWindow(win) {
+    if (!win) return null;
+    const btns = win.querySelectorAll('[role="button"]');
+    for (const b of btns) {
+      const tip = b.getAttribute('data-tooltip') || '';
+      const label = b.getAttribute('aria-label') || '';
+      if (/^send/i.test(tip.trim()) || /send/i.test(label)) {
+        if (b.offsetParent !== null) return b; // visible
+      }
+    }
+    return null;
+  }
+
   function hasUnfilledBlanks() {
     if (!activeCompose) return false;
     const texts = [activeCompose.innerText || '', subjectText()].filter(Boolean);
@@ -543,7 +624,20 @@
     return false;
   }
 
+  // The compose body that belongs to the window containing the event target.
+  // Returns null when the window cannot be identified — never another window.
+  function composeForEventTarget(target) {
+    const win = findWindowFor(target);
+    if (!win) return null;
+    return findComposeInWindow(win);
+  }
+
   function interceptSend(e) {
+    const compose = composeForEventTarget(e.target);
+    if (!compose) return;                   // not a known compose window
+    // Gate THIS window's message. Keep activeCompose here so the warning bar
+    // (and its Fill-blanks step) target this window's compose.
+    activeCompose = compose;
     if (sendBypass) {
       sendBypass = false;
       return;
@@ -559,17 +653,14 @@
     return (e.ctrlKey || e.metaKey) && e.key === 'Enter';
   }
 
-  function isInsideComposeWindow(target) {
-    const win = getComposeWindow();
-    if (!win) return false;
-    return win === target || win.contains(target);
-  }
-
   // Gmail's Ctrl/Cmd+Enter send shortcut bypasses the Send button, so it is
   // intercepted here directly (in capture phase, before Gmail's own handler).
   function interceptSendShortcut(e) {
     if (!isSendShortcut(e)) return;
-    if (!isInsideComposeWindow(e.target)) return;
+    const compose = composeForEventTarget(e.target);
+    if (!compose) return;                   // not a known compose window
+    // Gate THIS window's message (see interceptSend).
+    activeCompose = compose;
     if (sendBypass) {
       sendBypass = false;
       return;
@@ -605,25 +696,28 @@
       // Arm the bypass; if a Send button exists, click it to send now.
       // Otherwise the next Ctrl/Cmd+Enter passes through.
       sendBypass = true;
-      const btn = findSendButton();
+      const btn = findSendButtonInWindow(getComposeWindow());
       if (btn) btn.click();
     });
     actions.appendChild(fill);
     actions.appendChild(sendAnyway);
     bar.appendChild(actions);
     bar.style.display = 'flex';
-    if (activeCompose) activeCompose.focus();
   }
 
-  // Watch for the send button being created/removed (Gmail is a SPA).
-  let sendButton = null;
-  function watchSendButton() {
-    const btn = findSendButton();
-    if (btn && btn !== sendButton) {
-      sendButton = btn;
-      btn.addEventListener('click', interceptSend, true);
-    } else if (!btn) {
-      sendButton = null;
+  // Watch for the send buttons being created/removed (Gmail is a SPA).
+  // Every visible Send button in every compose window is gated, and each is
+  // only bound once.
+  function watchSendButtons() {
+    const btns = document.querySelectorAll('[role="button"]');
+    for (const b of btns) {
+      if (b.dataset.rsrBound) continue;
+      const tip = (b.getAttribute('data-tooltip') || '').trim();
+      const label = b.getAttribute('aria-label') || '';
+      if (!/^send/i.test(tip) && !/send/i.test(label)) continue;
+      if (b.offsetParent === null) continue; // hidden — bind later
+      b.dataset.rsrBound = '1';
+      b.addEventListener('click', interceptSend, true);
     }
   }
 
@@ -693,8 +787,22 @@
 
   function sweepComposes() {
     getComposeBoxes().forEach(bindCompose);
-    watchSendButton();
+    watchSendButtons();
   }
+
+  // Keep state live: popup changes (new replies, settings) reach an open tab.
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+    const newVal = changes[STORAGE_KEY].newValue;
+    state = newVal && Array.isArray(newVal.replies)
+      ? newVal
+      : { replies: [], settings: {} };
+    // Refresh the dropdown if it's open.
+    if (suggestionBox && suggestionBox.style.display === 'block') {
+      const token = getSlashToken();
+      if (token) renderSuggestions(token.text);
+    }
+  });
 
   // ---------- messaging from popup ----------
 
